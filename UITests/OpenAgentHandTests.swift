@@ -2,9 +2,23 @@ import XCTest
 
 final class OpenAgentHandTests: XCTestCase {
     @MainActor
+    func testAgentTeamRelayAndProposalApply() {
+        let app = XCUIApplication()
+        app.launch()
+        let relayButton = app.buttons["run-team-relay"]
+        XCTAssertTrue(relayButton.waitForExistence(timeout: 5))
+        relayButton.tap()
+        let applyButton = app.buttons["proposal-apply"]
+        XCTAssertTrue(applyButton.waitForExistence(timeout: 12))
+        applyButton.tap()
+        XCTAssertFalse(applyButton.waitForExistence(timeout: 2))
+    }
+
+    @MainActor
     func testOfflineInspectTalkAndActions() {
         let app = XCUIApplication()
         app.launch()
+        app.buttons["Hello World"].tap()
         app.buttons["Run Hello World"].tap()
         let status = app.staticTexts["hello-status"]
         expectValue("Exchange complete", asLabelOf: status)
