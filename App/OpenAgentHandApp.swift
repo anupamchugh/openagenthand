@@ -9,18 +9,18 @@ struct OpenAgentHandApp: App {
                 AgentHandView()
             }
             #if os(macOS)
-            .frame(minWidth: 360, minHeight: 500)
+            .frame(minWidth: 520, minHeight: 620)
             #endif
         }
         #if os(macOS)
-        .defaultSize(width: 500, height: 720)
+        .defaultSize(width: 780, height: 860)
         #endif
     }
 }
 
 private struct AgentHandView: View {
     enum Mode: String, CaseIterable, Identifiable {
-        case hello = "Hello World", feed = "Live feed"
+        case team = "Agent Team", hello = "Hello World", feed = "Live feed"
         var id: Self { self }
     }
 
@@ -44,7 +44,8 @@ private struct AgentHandView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var mode = Mode.hello
+    @State private var mode = Mode.team
+    @State private var teamStore = AgentTeamStore()
     @State private var intent = Intent.inspect
     @State private var selection: Selection?
     @State private var cameraEnabled = false
@@ -70,6 +71,15 @@ private struct AgentHandView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                FriendlyStatusHeaderView(
+                    isArmed: teamStore.isArmed,
+                    armingTitle: teamStore.armingTitle,
+                    cameraEnabled: cameraEnabled,
+                    cameraStatus: cameraStatus,
+                    onToggleCamera: toggleCamera,
+                    onArm: { teamStore.arm() }
+                )
+
                 Picker("Mode", selection: $mode) {
                     ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -80,12 +90,29 @@ private struct AgentHandView: View {
                     .frame(maxWidth: .infinity)
                     .background(.black)
                     .clipShape(.rect(cornerRadius: 18))
+                    .overlay(alignment: .bottomLeading) {
+                        Label(handHeroCaption, systemImage: showCameraPose && cameraPose != nil ? "video.fill" : "hand.raised.fingers.spread.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(.black.opacity(0.65), in: Capsule())
+                            .padding(10)
+                    }
 
-                if mode == .hello { helloControls } else { feedControls }
+                switch mode {
+                case .team:
+                    AgentTeamStudioView(store: teamStore)
+                case .hello:
+                    helloControls
+                case .feed:
+                    feedControls
+                }
+
                 cameraControls
             }
             .padding()
-            .frame(maxWidth: 680)
+            .frame(maxWidth: 860)
             .frame(maxWidth: .infinity)
         }
         .navigationTitle("Open Agent Hand")
@@ -105,13 +132,39 @@ private struct AgentHandView: View {
         .onDisappear { stopCamera() }
     }
 
+    private var handHeroCaption: String {
+        if showCameraPose, cameraPose != nil {
+            return "Mirroring live camera hand"
+        }
+        switch mode {
+        case .team:
+            if let pending = teamStore.pendingProposal {
+                return "\(pending.role.studioFinger) · \(pending.role.studioName) awaiting confirmation"
+            }
+            if let role = teamStore.activeRole {
+                return "\(role.studioFinger) · \(role.studioName) active"
+            }
+            return teamStore.isArmed ? "Hand armed · open palm ready" : "Shadow Hand · Standby"
+        case .hello:
+            return helloStatus
+        case .feed:
+            return feedStatus
+        }
+    }
+
     private var pose: HandPose {
         if showCameraPose, let cameraPose { return cameraPose }
-        if mode == .feed { return snapshot?.pose(through: replayPosition ?? snapshot?.events.count ?? 0) ?? .open }
-        var result = HandPose.open
-        if activeAgent == .researcher { result.index = 0.85 }
-        if activeAgent == .reviewer { result.ring = 0.85 }
-        return result
+        switch mode {
+        case .team:
+            return teamStore.handPose
+        case .feed:
+            return snapshot?.pose(through: replayPosition ?? snapshot?.events.count ?? 0) ?? .open
+        case .hello:
+            var result = HandPose.open
+            if activeAgent == .researcher { result.index = 0.85 }
+            if activeAgent == .reviewer { result.ring = 0.85 }
+            return result
+        }
     }
 
     private var helloControls: some View {
@@ -190,14 +243,8 @@ private struct AgentHandView: View {
         VStack(alignment: .leading, spacing: 8) {
             Divider()
             Button(cameraEnabled ? "Stop camera" : "Enable camera pinches",
-                   systemImage: cameraEnabled ? "stop.fill" : "camera") {
-                if cameraEnabled {
-                    stopCamera()
-                } else {
-                    cameraStatus = "Starting camera…"
-                    cameraEnabled = true
-                }
-            }
+                   systemImage: cameraEnabled ? "stop.fill" : "camera",
+                   action: toggleCamera)
             .buttonStyle(.bordered)
             Text(cameraStatus)
                 .font(.subheadline)
@@ -214,11 +261,29 @@ private struct AgentHandView: View {
                         .accessibilityIdentifier("last-pinch")
                 }
             }
-            Text(mode == .hello
-                 ? "Hold one hand in view with thumb apart. Touch thumb to index or ring. Both agents also have buttons."
-                 : "Hold one hand in view with thumb apart, then touch a fingertip to inspect that agent. Use the button for the thumb role.")
+            Text(cameraHint)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private var cameraHint: String {
+        switch mode {
+        case .team:
+            "Open Palm to arm · Pinch a finger to select its agent · Closed Fist to stop · Or click any finger card above."
+        case .hello:
+            "Hold one hand in view with thumb apart. Touch thumb to index or ring. Both agents also have buttons."
+        case .feed:
+            "Hold one hand in view with thumb apart, then touch a fingertip to inspect that agent. Use the button for the thumb role."
+        }
+    }
+
+    private func toggleCamera() {
+        if cameraEnabled {
+            stopCamera()
+        } else {
+            cameraStatus = "Starting camera…"
+            cameraEnabled = true
         }
     }
 
@@ -356,6 +421,7 @@ private struct AgentHandView: View {
             cameraName = name
             cameraStatus = "Camera on · waiting for frames"
             var recognizer = PinchRecognizer()
+            var modalityRouter = ModalityCommandRouter()
             for await frame in capture.frames {
                 guard !Task.isCancelled else { break }
                 let pose = frame.hand.flatMap(HandPose.init)
@@ -363,16 +429,38 @@ private struct AgentHandView: View {
                 let status: String
                 if frame.hand != nil {
                     hasSeenHand = true
-                    status = "Hand detected · hold a pinch"
+                    status = mode == .team
+                        ? "Hand detected · open palm to arm or pinch a finger"
+                        : "Hand detected · hold a pinch"
                 } else if hasSeenHand {
                     status = "Hand seen earlier · bring one hand back into view"
                 } else {
                     status = "Camera frames live · no hand seen yet"
                 }
                 if cameraStatus != status { cameraStatus = status }
+
+                if mode == .team {
+                    if let shape = pose.flatMap(HandShape.init) {
+                        let signal: ModalitySignal = switch shape {
+                        case .openPalm: .hand(.openHandHold)
+                        case .fist: .hand(.fistStop)
+                        default: .neutral
+                        }
+                        if let command = modalityRouter.process(signal, at: frame.time) {
+                            teamStore.handleMultimodalCommand(command)
+                        }
+                    } else {
+                        _ = modalityRouter.process(.neutral, at: frame.time)
+                    }
+                }
+
                 if let agent = recognizer.update(frame.hand, at: frame.time) {
                     lastPinch = agent
-                    select(agent)
+                    if mode == .team {
+                        teamStore.selectRole(AgentHandRole(agent: agent))
+                    } else {
+                        select(agent)
+                    }
                 }
             }
         } catch {
