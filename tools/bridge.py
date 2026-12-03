@@ -33,6 +33,13 @@ LABELS = {
     "fixture": ("tester", "done", "Local fixture reached the hand"),
 }
 
+ROLES = ("coordinator", "researcher", "builder", "reviewer", "tester")
+for _role in ROLES:
+    _name = _role.capitalize()
+    LABELS[f"run-{_role}-start"] = (_role, "working", f"{_name} is running a command")
+    LABELS[f"run-{_role}-done"] = (_role, "done", f"{_name}'s command finished")
+    LABELS[f"run-{_role}-failed"] = (_role, "failed", f"{_name}'s command failed")
+
 
 def serve(bind, port, token):
     events = deque(maxlen=195)
@@ -211,6 +218,18 @@ def threadmark_page(command, username):
     return None
 
 
+def run_command(publish, role, command):
+    """Light one finger while any local command runs. Only fixed labels reach the feed."""
+    publish(f"run-{role}-start")
+    try:
+        code = subprocess.run(command).returncode
+    except OSError:
+        publish(f"run-{role}-failed")
+        raise
+    publish(f"run-{role}-done" if code == 0 else f"run-{role}-failed")
+    return code
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8672)
@@ -219,6 +238,9 @@ def main():
     server.add_argument("--bind", choices=("127.0.0.1", "0.0.0.0"), default="127.0.0.1")
     operations.add_parser("codex-relay")
     operations.add_parser("fixture")
+    run = operations.add_parser("run", help="run any command and show its progress on one finger")
+    run.add_argument("role", choices=ROLES)
+    run.add_argument("command", nargs=argparse.REMAINDER, help="the command, after --")
     threadmark = operations.add_parser("threadmark")
     threadmark.add_argument("username")
     threadmark.add_argument("--command", default="threadmark-mcp")
@@ -240,6 +262,11 @@ def main():
         return 0
     if args.operation == "codex-relay":
         return 0 if relay(publish) else 1
+    if args.operation == "run":
+        command = args.command[1:] if args.command[:1] == ["--"] else args.command
+        if not command:
+            parser.error("Give the command after --, for example: run tester -- swift test")
+        return run_command(publish, args.role, command)
     if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})", args.username):
         parser.error("Provide a GitHub login.")
     publish("github-start")
