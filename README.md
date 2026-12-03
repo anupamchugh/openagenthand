@@ -43,6 +43,18 @@ Use **Live feed** in the app and connect to `http://127.0.0.1:8672` on the Mac o
 
 Pinch thumb to a fingertip or choose an agent to inspect the event. The thumb role has a button. **Replay** steps through the received events. The live feed view reads event summaries. Talk and Actions are available in the offline demo. The bridge sends a fixed set of event labels and keeps raw prompts, tool arguments, and output off the feed.
 
+### Put any command on a finger
+
+`run` lights one finger while any local command runs: working while it runs, then done or failed from its exit code. The command's output stays in your terminal, only fixed labels reach the feed, and the exit code is passed through, so it works inside scripts. The roles are `coordinator` (thumb), `researcher` (index), `builder` (middle), `reviewer` (ring) and `tester` (little).
+
+```sh
+python3 tools/bridge.py run builder -- xcodebuild build -scheme OpenAgentHand -destination 'generic/platform=iOS Simulator'
+python3 tools/bridge.py run tester -- swift test
+python3 tools/bridge.py run reviewer -- codex exec "Review the last commit"
+```
+
+Run several at once in different terminals, one role each, to watch a team of agents or jobs on one hand.
+
 ### Add a producer
 
 The app reads `GET /v1/events` with an authorization bearer token. Serve an `AgentSnapshot` with a UUID `runID` and up to 200 ordered events. Each event has an increasing positive `id`, an `agent` role, a `phase` and a short `detail`. Use a new run ID when replacing a run. The Swift package supplies the schema and maps it to finger poses. See [AgentInteraction.swift](Sources/OpenAgentHandCore/AgentInteraction.swift).
