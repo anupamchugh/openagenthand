@@ -1,11 +1,11 @@
 import Foundation
 
-/// Visual micro-feedback effects rendered by Metal (`TimelineView` + `Canvas` / `.layerEffect` shader)
-/// or SpriteKit whenever an agent changes state, finishes a step, or receives a gesture.
+/// Visual feedback shown when an agent changes state, finishes a step, or receives a gesture.
+/// Nothing pulses, blinks or flashes: rings hold still, and particles are opt-in celebrations.
 public enum JarvisEffectKind: String, Equatable, Sendable, Codable {
     case metalSparkleBurst
     case confettiWave
-    case arcPulseRing
+    case steadyRing
     case headSweepGlow
 }
 
@@ -80,51 +80,38 @@ public struct RobotReplayPoseFrame: Equatable, Sendable, Codable {
     }
 }
 
-/// Maps agent turns, gestures, and onboarding milestones into JARVIS Metal/SpriteKit effects
+/// Maps agent turns, gestures, and onboarding milestones into HUD effects
 /// and provides an offline 3D robot replay demo.
+///
+/// Every state shows a steady ring by default. Sparkles and confetti appear only when
+/// `celebrations` is on and Reduce Motion is off.
 public struct JarvisHUDController: Sendable {
     public var reduceMotion: Bool
+    public var celebrations: Bool
 
-    public init(reduceMotion: Bool = false) {
+    public init(reduceMotion: Bool = false, celebrations: Bool = false) {
         self.reduceMotion = reduceMotion
+        self.celebrations = celebrations
     }
+
+    private var showsParticles: Bool { celebrations && !reduceMotion }
 
     public func effect(for phase: JarvisAgentPhase, fingerSlot: Int) -> JarvisEffectEvent? {
         switch phase {
         case .idle:
-            return nil
+            nil
         case .thinking:
-            return JarvisEffectEvent(
-                kind: .arcPulseRing,
-                anchor: .finger(fingerSlot),
-                color: .cyan,
-                particleCount: reduceMotion ? 0 : 12,
-                label: "Thinking"
-            )
+            ring(.finger(fingerSlot), .cyan, "Thinking")
         case .toolRunning:
-            return JarvisEffectEvent(
-                kind: reduceMotion ? .arcPulseRing : .metalSparkleBurst,
-                anchor: .finger(fingerSlot),
-                color: .gold,
-                particleCount: reduceMotion ? 0 : 28,
-                label: "Tool active"
-            )
+            showsParticles
+                ? JarvisEffectEvent(kind: .metalSparkleBurst, anchor: .finger(fingerSlot), color: .gold, particleCount: 28, label: "Tool active")
+                : ring(.finger(fingerSlot), .gold, "Tool active")
         case .waitingApproval:
-            return JarvisEffectEvent(
-                kind: .arcPulseRing,
-                anchor: .visor,
-                color: .amber,
-                particleCount: reduceMotion ? 0 : 16,
-                label: "Double-blink or tap to approve"
-            )
+            ring(.visor, .amber, "Double-blink or tap to approve")
         case .finished:
-            return JarvisEffectEvent(
-                kind: reduceMotion ? .arcPulseRing : .confettiWave,
-                anchor: .fullStage,
-                color: .emerald,
-                particleCount: reduceMotion ? 0 : 48,
-                label: "Turn complete"
-            )
+            showsParticles
+                ? JarvisEffectEvent(kind: .confettiWave, anchor: .fullStage, color: .emerald, particleCount: 48, label: "Turn complete")
+                : ring(.fullStage, .emerald, "Turn complete")
         }
     }
 
@@ -133,9 +120,13 @@ public struct JarvisHUDController: Sendable {
             kind: .headSweepGlow,
             anchor: .visor,
             color: .cyan,
-            particleCount: reduceMotion ? 0 : 14,
+            particleCount: 0,
             label: headTurn == .left ? "Previous agent" : "Next agent"
         )
+    }
+
+    private func ring(_ anchor: JarvisAnchor, _ color: JarvisColorToken, _ label: String) -> JarvisEffectEvent {
+        JarvisEffectEvent(kind: .steadyRing, anchor: anchor, color: color, particleCount: 0, label: label)
     }
 
     /// Deterministic offline 3D robot replay showing Open Palm -> Index Pinch -> Head Turn -> Double Blink.
@@ -144,7 +135,7 @@ public struct JarvisHUDController: Sendable {
             RobotReplayPoseFrame(timestamp: 0.0, fingerCurls: [0.05, 0.05, 0.05, 0.05, 0.05], headYawDegrees: 0, headPitchDegrees: 0, blinkAmount: 0.0, caption: "Open palm: Suit armed"),
             RobotReplayPoseFrame(timestamp: 1.0, fingerCurls: [0.65, 0.72, 0.10, 0.10, 0.10], headYawDegrees: 0, headPitchDegrees: 4, blinkAmount: 0.0, caption: "Index pinch: Summoning agent"),
             RobotReplayPoseFrame(timestamp: 2.0, fingerCurls: [0.20, 0.20, 0.20, 0.20, 0.20], headYawDegrees: 24, headPitchDegrees: 0, blinkAmount: 0.0, caption: "Head turn right: Cycling evidence card"),
-            RobotReplayPoseFrame(timestamp: 3.0, fingerCurls: [0.10, 0.10, 0.10, 0.10, 0.10], headYawDegrees: 0, headPitchDegrees: 0, blinkAmount: 0.90, caption: "Double-blink: Approved with Metal sparkles"),
+            RobotReplayPoseFrame(timestamp: 3.0, fingerCurls: [0.10, 0.10, 0.10, 0.10, 0.10], headYawDegrees: 0, headPitchDegrees: 0, blinkAmount: 0.90, caption: "Double-blink: Approved"),
         ]
     }
 }

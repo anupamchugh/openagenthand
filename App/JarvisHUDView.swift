@@ -1,8 +1,9 @@
 import OpenAgentHandCore
 import SwiftUI
 
-/// JARVIS-style 60fps Metal-backed (`Canvas` + `.drawingGroup()`) sparkle, confetti,
-/// arc-pulse, and offline 3D robot replay overlay for Open Agent Hand (iOS & macOS).
+/// HUD overlay for Open Agent Hand (iOS and macOS): a steady ring for each state, opt-in
+/// sparkles or confetti drawn with `Canvas`, and the offline robot replay caption.
+/// Nothing pulses, blinks or fades in and out.
 struct JarvisHUDView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let effect: JarvisEffectEvent?
@@ -20,27 +21,19 @@ struct JarvisHUDView: View {
     var body: some View {
         ZStack {
             if let effect {
-                TimelineView(.animation(paused: reduceMotion)) { timeline in
-                    let t = timeline.date.timeIntervalSinceReferenceDate
-                    Canvas { context, size in
-                        let center = anchorPoint(for: effect.anchor, in: size)
-                        drawArcRing(in: &context, center: center, time: t, color: accentColor)
+                Canvas { context, size in
+                    drawSteadyRing(in: &context, center: anchorPoint(for: effect.anchor, in: size))
+                }
+                .allowsHitTesting(false)
 
-                        guard !reduceMotion, effect.particleCount > 0 else { return }
-                        for i in 0..<effect.particleCount {
-                            let seed = Double(i) * 1.6180339
-                            let angle = (seed.truncatingRemainder(dividingBy: 1.0)) * .pi * 2
-                            let phase = (t * 0.9 + seed).truncatingRemainder(dividingBy: 1.0)
-                            let radius = phase * min(size.width, size.height) * (effect.kind == .confettiWave ? 0.45 : 0.24)
-                            let px = center.x + cos(angle) * radius
-                            let py = center.y + sin(angle) * radius + (effect.kind == .confettiWave ? phase * 40 : 0)
-                            let particleSize: CGFloat = effect.kind == .confettiWave ? 5 : 3.5
-                            let rect = CGRect(x: px - particleSize / 2, y: py - particleSize / 2, width: particleSize, height: particleSize)
-                            let alpha = max(0, 1.0 - phase)
-                            context.fill(Path(ellipseIn: rect), with: .color(accentColor.opacity(alpha)))
+                if effect.particleCount > 0, !reduceMotion {
+                    TimelineView(.animation) { timeline in
+                        let t = timeline.date.timeIntervalSinceReferenceDate
+                        Canvas { context, size in
+                            drawParticles(effect, in: &context, size: size, time: t)
                         }
+                        .drawingGroup()
                     }
-                    .drawingGroup()
                     .allowsHitTesting(false)
                 }
             }
@@ -84,21 +77,47 @@ struct JarvisHUDView: View {
         }
     }
 
-    private func drawArcRing(in context: inout GraphicsContext, center: CGPoint, time: TimeInterval, color: Color) {
-        let pulse = reduceMotion ? 1.0 : (0.92 + 0.08 * sin(time * 4.0))
-        let radius = 34.0 * pulse
+    private func drawSteadyRing(in context: inout GraphicsContext, center: CGPoint) {
+        let radius = 34.0
         let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-        context.stroke(Path(ellipseIn: rect), with: .color(color.opacity(0.65)), lineWidth: 2)
+        context.stroke(Path(ellipseIn: rect), with: .color(accentColor.opacity(0.65)), lineWidth: 2)
+    }
+
+    /// Particles drift slowly outward at a constant, low opacity so nothing flickers.
+    private func drawParticles(_ effect: JarvisEffectEvent, in context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
+        let center = anchorPoint(for: effect.anchor, in: size)
+        let isConfetti = effect.kind == .confettiWave
+        let reach = min(size.width, size.height) * (isConfetti ? 0.45 : 0.24)
+        let particleSize: CGFloat = isConfetti ? 5 : 3.5
+        for i in 0..<effect.particleCount {
+            let seed = Double(i) * 1.6180339
+            let angle = seed.truncatingRemainder(dividingBy: 1.0) * .pi * 2
+            let travel = 0.35 + 0.65 * (0.5 + 0.5 * sin(time * 0.6 + seed * 3))
+            let px = center.x + cos(angle) * reach * travel
+            let py = center.y + sin(angle) * reach * travel
+            let rect = CGRect(x: px - particleSize / 2, y: py - particleSize / 2, width: particleSize, height: particleSize)
+            context.fill(Path(ellipseIn: rect), with: .color(accentColor.opacity(0.5)))
+        }
     }
 }
 
-#Preview("JARVIS Tool Sparkles + Replay") {
+#Preview("Steady ring + replay") {
     let hud = JarvisHUDController()
     ZStack {
         Color.black.ignoresSafeArea()
         JarvisHUDView(
             effect: hud.effect(for: .toolRunning, fingerSlot: 1),
             replayFrame: JarvisHUDController.jarvisDemoReplay()[1]
+        )
+    }
+}
+
+#Preview("Opt-in celebration") {
+    ZStack {
+        Color.black.ignoresSafeArea()
+        JarvisHUDView(
+            effect: JarvisHUDController(celebrations: true).effect(for: .finished, fingerSlot: 1),
+            replayFrame: JarvisHUDController.jarvisDemoReplay()[3]
         )
     }
 }
