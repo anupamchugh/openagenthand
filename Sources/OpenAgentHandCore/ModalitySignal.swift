@@ -11,13 +11,17 @@ public enum AgentWorkflowCommand: Equatable, Codable, Sendable {
     case approveProposal
     case dismissProposal
     case stopRun
+    /// Hand the active task to another finger's agent.
+    case handOff(to: AgentHandRole)
 }
 
-/// Hand-driven gestures (open-hand arming, finger pinches, and fist stop).
+/// Hand-driven gestures (open-hand arming, finger pinches, fist stop, and the flick that throws a task on).
 public enum HandModalityGesture: Equatable, Codable, Sendable {
     case openHandHold
     case pinch(AgentHandRole)
     case fistStop
+    /// A quick sideways throw that hands the active task to `role`. `FlickDetector` reports it.
+    case flick(to: AgentHandRole)
 }
 
 /// Face and eye accessibility/multimodal cues.
@@ -114,6 +118,7 @@ public enum ModalitySignal: Equatable, Codable, Sendable {
             case .openHandHold: return .arm
             case let .pinch(role): return .selectRole(role)
             case .fistStop: return .stopRun
+            case let .flick(role): return .handOff(to: role)
             }
         case let .faceEye(gesture, _):
             switch gesture {
@@ -186,7 +191,7 @@ public struct ModalityDebounceConfig: Equatable, Codable, Sendable {
         case let .hand(gesture, _):
             switch gesture {
             case .openHandHold: return armHoldDuration
-            case .pinch, .fistStop: return handPinchDwell
+            case .pinch, .fistStop, .flick: return handPinchDwell
             }
         case let .faceEye(gesture, _):
             switch gesture {
@@ -302,6 +307,36 @@ public struct ModalityCommandRouter: Sendable {
             }
         }
 
+        return command
+    }
+
+    /// Routes a gesture that its detector has already debounced, such as a double blink, a head
+    /// turn that must return to centre, or a flick. It fires on its one frame with no dwell, but
+    /// still needs confidence, an armed hand (except arm and stop) and the cooldown.
+    /// It leaves the held-gesture dwell of `process(_:at:)` alone, so a face camera's events can
+    /// interleave with hand frames.
+    public mutating func processDebounced(_ signal: ModalitySignal, at time: TimeInterval) -> AgentWorkflowCommand? {
+        if isArmed, let armedAt, time - armedAt > config.armTimeout {
+            isArmed = false
+            self.armedAt = nil
+        }
+        guard signal.confidence >= config.minimumConfidence, let command = signal.mappedCommand else { return nil }
+        guard isArmed || command == .arm || command == .stopRun else { return nil }
+        if lastFiredCommand == command, let lastFiredAt, time - lastFiredAt < config.cooldownDuration {
+            return nil
+        }
+        lastFiredCommand = command
+        lastFiredAt = time
+        switch command {
+        case .arm:
+            isArmed = true
+            armedAt = time
+        case .stopRun:
+            isArmed = false
+            armedAt = nil
+        default:
+            armedAt = time
+        }
         return command
     }
 }
