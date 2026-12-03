@@ -89,7 +89,6 @@ public struct CraftState: Equatable, Sendable {
 public struct DroneFleet: Equatable, Sendable {
     public let limits: DroneLimits
     public private(set) var crafts: [CraftState]
-    public var selected: CraftKind = .saucer
 
     public init(limits: DroneLimits = DroneLimits()) {
         self.limits = limits
