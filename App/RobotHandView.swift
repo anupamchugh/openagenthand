@@ -27,6 +27,12 @@ struct RobotHandView: View {
         .overlay {
             if let loadError {
                 ContentUnavailableView(loadError, systemImage: "hand.raised.slash")
+            } else if rig == nil {
+                // A still stand-in while the model loads, which can take seconds on a cold launch.
+                Image(systemName: "hand.raised.fingers.spread")
+                    .font(.system(size: 72, weight: .thin))
+                    .foregroundStyle(.white.opacity(0.35))
+                    .accessibilityHidden(true)
             }
         }
         .accessibilityElement()

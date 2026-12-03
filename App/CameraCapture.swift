@@ -17,6 +17,8 @@ final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     struct Frame: Sendable {
         let time: TimeInterval
         let hand: HandJoints?
+        /// Present only when face reading is on and Vision saw a face.
+        let face: FaceReading?
     }
 
     let frames: AsyncStream<Frame>
@@ -24,7 +26,10 @@ final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "app.openagenthand.camera", qos: .userInitiated)
 
-    override init() {
+    private let readsFace: Bool
+
+    init(readsFace: Bool = false) {
+        self.readsFace = readsFace
         let stream = AsyncStream.makeStream(of: Frame.self, bufferingPolicy: .bufferingNewest(1))
         frames = stream.stream
         continuation = stream.continuation
@@ -92,6 +97,7 @@ final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         #endif
         let observations = (try? HandDetector.hands(in: pixels, orientation: orientation, maximum: 2)) ?? []
         let tracked = observations.filter(PinchRecognizer.canTrack)
-        continuation.yield(Frame(time: time, hand: tracked.count == 1 ? tracked.first : nil))
+        let face = readsFace ? (try? FaceDetector.reading(in: pixels, orientation: orientation)) ?? nil : nil
+        continuation.yield(Frame(time: time, hand: tracked.count == 1 ? tracked.first : nil, face: face))
     }
 }

@@ -22,7 +22,7 @@ struct FriendlyStatusHeaderView: View {
 
                 Button(action: onToggleCamera) {
                     statusPill(
-                        title: cameraEnabled ? cameraStatus : "Camera off · Click to enable",
+                        title: cameraEnabled ? cameraStatus : "Camera off",
                         symbol: cameraEnabled ? "video.fill" : "video.slash",
                         tint: cameraEnabled ? .blue : .secondary
                     )
@@ -39,7 +39,7 @@ struct FriendlyStatusHeaderView: View {
                 }
             }
 
-            Text("Hold an open palm to arm, pinch a finger to wake its agent, or simply click **Run Team Relay** or any finger card below.")
+            Text("Hold an open palm to arm, pinch a finger to wake its agent, or \(Self.press) **Run Team Relay** or any finger card below.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -52,6 +52,12 @@ struct FriendlyStatusHeaderView: View {
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
         )
     }
+
+    #if os(iOS)
+    private static let press = "tap"
+    #else
+    private static let press = "click"
+    #endif
 
     private func statusPill(title: String, symbol: String, tint: Color) -> some View {
         Label(title, systemImage: symbol)
@@ -94,7 +100,8 @@ struct AgentTeamStudioView: View {
 
     private var relayControlCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 12) {
+            // Stacked so the buttons keep their labels on one line on a phone.
+            VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("5-Finger Agent Team Relay")
                         .font(.headline)
@@ -104,8 +111,6 @@ struct AgentTeamStudioView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("team-banner")
                 }
-
-                Spacer(minLength: 8)
 
                 HStack(spacing: 8) {
                     Button {
@@ -130,32 +135,10 @@ struct AgentTeamStudioView: View {
                 }
             }
 
-            // Live 5-finger relay progress strip
-            HStack(spacing: 6) {
-                ForEach(Array(AgentHandRole.allCases.enumerated()), id: \.element.id) { index, role in
-                    let status = store.stepStatuses[role] ?? .idle
-                    let isCurrent = store.activeRole == role
-                    HStack(spacing: 4) {
-                        Image(systemName: status.symbolName)
-                            .font(.caption2.weight(.semibold))
-                        Text(role.studioFinger)
-                            .font(.caption2.weight(isCurrent ? .bold : .medium))
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .frame(maxWidth: .infinity)
-                    .foregroundStyle(isCurrent ? role.accentColor : status.tint)
-                    .background(
-                        (isCurrent ? role.accentColor : status.tint).opacity(isCurrent ? 0.18 : 0.10),
-                        in: Capsule()
-                    )
-
-                    if index < AgentHandRole.allCases.count - 1 {
-                        Image(systemName: "chevron.right")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                    }
-                }
+            // Live 5-finger relay progress strip: finger names when they fit on one line, icons otherwise.
+            ViewThatFits(in: .horizontal) {
+                relayStrip(showsNames: true)
+                relayStrip(showsNames: false)
             }
         }
         .padding(14)
@@ -164,6 +147,42 @@ struct AgentTeamStudioView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
         )
+    }
+
+    private func relayStrip(showsNames: Bool) -> some View {
+        HStack(spacing: 6) {
+            ForEach(Array(AgentHandRole.allCases.enumerated()), id: \.element.id) { index, role in
+                let status = store.stepStatuses[role] ?? .idle
+                let isCurrent = store.activeRole == role
+                HStack(spacing: 4) {
+                    Image(systemName: status.symbolName)
+                        .font(.caption2.weight(.semibold))
+                    if showsNames {
+                        Text(role.studioFinger)
+                            .font(.caption2.weight(isCurrent ? .bold : .medium))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .frame(maxWidth: .infinity)
+                .foregroundStyle(isCurrent ? role.accentColor : status.tint)
+                .background(
+                    (isCurrent ? role.accentColor : status.tint).opacity(isCurrent ? 0.18 : 0.10),
+                    in: Capsule()
+                )
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(role.studioFinger), \(status.rawValue)")
+
+                if index < AgentHandRole.allCases.count - 1 {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
     }
 
     private func proposalCard(_ proposal: AgentHandProposal) -> some View {

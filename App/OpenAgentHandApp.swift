@@ -54,6 +54,8 @@ private struct AgentHandView: View {
     @State private var lastPinch: Agent?
     @State private var hasSeenHand = false
     @State private var showCameraPose = false
+    @State private var faceGestures = false
+    @AppStorage(AnimatedHandView.animateFingersKey) private var animateFingers = false
     @State private var cameraPose: HandPose?
     @State private var exchange: Exchange?
     @State private var activeAgent: Agent?
@@ -85,7 +87,7 @@ private struct AgentHandView: View {
                 }
                 .pickerStyle(.segmented)
 
-                RobotHandView(pose: pose)
+                AnimatedHandView(cue: handCue, tingles: tingles)
                     .frame(height: 235)
                     .frame(maxWidth: .infinity)
                     .background(.black)
@@ -99,6 +101,11 @@ private struct AgentHandView: View {
                             .background(.black.opacity(0.65), in: Capsule())
                             .padding(10)
                     }
+
+                Toggle("Animate fingers", isOn: $animateFingers)
+                    .font(.subheadline)
+                    .help("Working fingers sway slowly. They stay still under Reduce Motion.")
+                    .accessibilityIdentifier("animate-fingers")
 
                 switch mode {
                 case .team:
@@ -117,7 +124,7 @@ private struct AgentHandView: View {
         }
         .navigationTitle("Open Agent Hand")
         .sheet(item: $selection, content: card)
-        .task(id: cameraEnabled) {
+        .task(id: [cameraEnabled, faceGestures]) {
             if cameraEnabled { await runCamera() }
         }
         .task(id: feedID) {
@@ -152,18 +159,35 @@ private struct AgentHandView: View {
         }
     }
 
-    private var pose: HandPose {
-        if showCameraPose, let cameraPose { return cameraPose }
+    /// What each finger should play next. A mirrored camera hand springs to each new reading.
+    private var handCue: HandMotionCue {
+        if showCameraPose, let cameraPose { return HandMotionCue(settlingTo: cameraPose) }
         switch mode {
         case .team:
-            return teamStore.handPose
+            return HandMotionCue(cues: teamStore.fingerCues)
         case .feed:
-            return snapshot?.pose(through: replayPosition ?? snapshot?.events.count ?? 0) ?? .open
+            guard let snapshot else { return HandMotionCue() }
+            let count = replayPosition ?? snapshot.events.count
+            var cues: [Agent: FingerMotion.Cue] = [:]
+            for agent in Agent.allCases {
+                if let phase = snapshot.latest(for: agent, through: count)?.phase {
+                    cues[agent] = .phase(FingerMotion.Phase(phase))
+                }
+            }
+            return HandMotionCue(cues: cues)
         case .hello:
-            var result = HandPose.open
-            if activeAgent == .researcher { result.index = 0.85 }
-            if activeAgent == .reviewer { result.ring = 0.85 }
-            return result
+            return HandMotionCue(cues: activeAgent.map { [$0: .phase(.working)] } ?? [:])
+        }
+    }
+
+    private var tingles: [Tingle] {
+        switch mode {
+        case .team:
+            teamStore.tingles
+        case .feed:
+            snapshot.map { Tingle.tingles(in: $0, through: replayPosition ?? $0.events.count) } ?? []
+        case .hello:
+            []
         }
     }
 
@@ -252,6 +276,8 @@ private struct AgentHandView: View {
                 .accessibilityIdentifier("camera-status")
             if cameraEnabled {
                 Toggle("Mirror my hand", isOn: $showCameraPose)
+                Toggle("Face and head gestures", isOn: $faceGestures)
+                    .help("Double-blink to approve. Turn your head to step between fingers.")
                 if !cameraName.isEmpty {
                     Text(cameraName).font(.footnote).foregroundStyle(.secondary)
                 }
@@ -413,7 +439,7 @@ private struct AgentHandView: View {
     }
 
     private func runCamera() async {
-        let capture = CameraCapture()
+        let capture = CameraCapture(readsFace: faceGestures)
         defer { capture.stop() }
         do {
             let name = try await capture.start()
@@ -422,6 +448,8 @@ private struct AgentHandView: View {
             cameraStatus = "Camera on · waiting for frames"
             var recognizer = PinchRecognizer()
             var modalityRouter = ModalityCommandRouter()
+            var flicks = FlickDetector()
+            var faceHead = FaceHeadSensor()
             for await frame in capture.frames {
                 guard !Task.isCancelled else { break }
                 let pose = frame.hand.flatMap(HandPose.init)
@@ -440,6 +468,20 @@ private struct AgentHandView: View {
                 if cameraStatus != status { cameraStatus = status }
 
                 if mode == .team {
+                    var impulses: [ModalitySignal] = []
+                    if let direction = flicks.update(frame.hand, at: frame.time) {
+                        impulses.append(.hand(.flick(to: direction.target(from: teamStore.activeRole ?? .chugyCoordinator))))
+                    }
+                    if let face = frame.face {
+                        impulses += faceHead.signals(for: face, at: frame.time)
+                    } else {
+                        faceHead.lostFace()
+                    }
+                    for signal in impulses {
+                        if let command = modalityRouter.processDebounced(signal, at: frame.time) {
+                            teamStore.handleMultimodalCommand(command)
+                        }
+                    }
                     if let shape = pose.flatMap(HandShape.init) {
                         let signal: ModalitySignal = switch shape {
                         case .openPalm: .hand(.openHandHold)
