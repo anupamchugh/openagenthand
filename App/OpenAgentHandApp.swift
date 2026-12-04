@@ -6,7 +6,12 @@ struct OpenAgentHandApp: App {
     var body: some Scene {
         WindowGroup("Open Agent Hand") {
             NavigationStack {
-                AgentHandView()
+                // `-OpenFleet` starts on the fleet simulator, for UI tests and screenshots.
+                if ProcessInfo.processInfo.arguments.contains("-OpenFleet") {
+                    FleetView()
+                } else {
+                    AgentHandView()
+                }
             }
             #if os(macOS)
             .frame(minWidth: 520, minHeight: 620)
@@ -116,6 +121,10 @@ private struct AgentHandView: View {
             .frame(maxWidth: .infinity)
         }
         .navigationTitle("Open Agent Hand")
+        .toolbar {
+            NavigationLink { FleetView() } label: { Label("Fleet simulator", systemImage: "airplane") }
+                .accessibilityIdentifier("open-fleet")
+        }
         .toolbar {
             NavigationLink { FleetView() } label: { Label("Fleet simulator", systemImage: "airplane") }
                 .accessibilityIdentifier("open-fleet")

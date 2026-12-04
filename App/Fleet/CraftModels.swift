@@ -56,7 +56,7 @@ enum CraftModels {
     }
 
     static func ground() -> Entity {
-        part(.generateBox(size: [6, 0.02, 6], cornerRadius: 0.01), material(Color(white: 0.16)), at: [0, -0.015, -1])
+        part(.generateBox(size: [4.6, 0.02, 1.8], cornerRadius: 0.01), material(Color(white: 0.16)), at: [0, -0.015, -0.4])
     }
 
     private static func part(_ mesh: MeshResource, _ material: SimpleMaterial, at position: SIMD3<Float> = .zero,

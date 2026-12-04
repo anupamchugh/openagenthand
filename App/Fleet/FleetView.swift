@@ -209,14 +209,14 @@ private struct FleetScene: View {
             let ring = CraftModels.selectionRing()
             root.addChild(ring)
 
-            let camera = PerspectiveCamera()
-            camera.camera.fieldOfViewInDegrees = 50
-            camera.look(at: [0, 0.6, -0.6], from: [0, 2.0, 3.6], relativeTo: nil)
-            root.addChild(camera)
             let sun = DirectionalLight()
             sun.light.intensity = 2500
             sun.look(at: .zero, from: [1.5, 3, 2], relativeTo: nil)
             root.addChild(sun)
+            // RealityKit's default virtual camera looks down −z from near the origin: set the
+            // stage back and tip it toward the camera so the fleet reads from slightly above.
+            root.orientation = simd_quatf(angle: 0.38, axis: [1, 0, 0])
+            root.position = [0, -0.55, -2.1]
             content.add(root)
             crafts = made
             self.ring = ring
