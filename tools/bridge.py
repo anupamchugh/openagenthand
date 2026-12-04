@@ -41,7 +41,17 @@ for _role in ROLES:
     LABELS[f"run-{_role}-failed"] = (_role, "failed", f"{_name}'s command failed")
 
 
-def serve(bind, port, token):
+def read_fleet(path):
+    """MacItWork's own projection: Mac names, states and task titles, never prompts or paths."""
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read(256_001)
+    except (OSError, TypeError):
+        return None
+    return data if len(data) <= 256_000 else None
+
+
+def serve(bind, port, token, fleet_path=None):
     events = deque(maxlen=195)
     latest = {}
     run_id = str(uuid4())
@@ -57,7 +67,7 @@ def serve(bind, port, token):
             pass
 
         def authorized(self):
-            if self.path != "/v1/events":
+            if self.path != "/v1/events" and not (self.path == "/v1/fleet" and fleet_path and self.command == "GET"):
                 self.send_error(404)
                 return False
             actual = self.headers.get("Authorization", "").encode()
@@ -69,18 +79,22 @@ def serve(bind, port, token):
         def do_GET(self):
             if not self.authorized():
                 return
+            if self.path == "/v1/fleet":
+                data = read_fleet(fleet_path)
+                return self.send_error(404) if data is None else self.send_json(data)
             with lock:
                 by_id = {event["id"]: event for event in (*events, *latest.values())}
                 data = json.dumps({
                     "runID": run_id,
                     "events": [by_id[key] for key in sorted(by_id)],
                 }).encode()
+            self.send_json(data)
+
+        def send_json(self, data):
             self.send_response(200)
-            for key, value in {
-                "Content-Type": "application/json", "Cache-Control": "no-store",
-                "Content-Length": str(len(data)),
-            }.items():
-                self.send_header(key, value)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
 
@@ -236,6 +250,8 @@ def main():
     operations = parser.add_subparsers(dest="operation", required=True)
     server = operations.add_parser("serve")
     server.add_argument("--bind", choices=("127.0.0.1", "0.0.0.0"), default="127.0.0.1")
+    server.add_argument("--macitwork", action="store_true",
+                        help="also serve MacItWork's ~/.macitwork/fleet.json at /v1/fleet")
     operations.add_parser("codex-relay")
     operations.add_parser("fixture")
     run = operations.add_parser("run", help="run any command and show its progress on one finger")
@@ -249,7 +265,8 @@ def main():
     if not re.fullmatch(r"[A-Za-z0-9_-]{24,512}", token):
         parser.error("Use a URL-safe session token with at least 24 characters.")
     if args.operation == "serve":
-        serve(args.bind, args.port, token)
+        fleet = os.path.expanduser("~/.macitwork/fleet.json") if args.macitwork else None
+        serve(args.bind, args.port, token, fleet)
         return 0
     if "OPEN_AGENT_HAND_TOKEN" not in os.environ:
         parser.error("Set OPEN_AGENT_HAND_TOKEN to the server's session token.")

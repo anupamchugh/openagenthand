@@ -40,6 +40,24 @@ struct EventFeed: Sendable {
     }
 
     func snapshot() async throws -> AgentSnapshot {
+        let data = try await get(request)
+        guard let snapshot = try? JSONDecoder().decode(AgentSnapshot.self, from: data), snapshot.isValid else {
+            throw Failure.invalid
+        }
+        return snapshot
+    }
+
+    /// MacItWork's fleet, which the bridge serves from `~/.macitwork/fleet.json` when started with `--macitwork`.
+    func macFleet() async throws -> MacFleet {
+        var fleet = request
+        fleet.url = request.url?.deletingLastPathComponent().appendingPathComponent("fleet")
+        let data = try await get(fleet)
+        do { return try MacFleetFile.decode(data).fleet } catch let failure as MacFleetFile.Failure { throw failure } catch {
+            throw Failure.invalid
+        }
+    }
+
+    private func get(_ request: URLRequest) async throws -> Data {
         let (stream, response) = try await Self.session.bytes(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw Failure.response }
         var data = Data()
@@ -47,10 +65,7 @@ struct EventFeed: Sendable {
             guard data.count < 256_000 else { throw Failure.size }
             data.append(byte)
         }
-        guard let snapshot = try? JSONDecoder().decode(AgentSnapshot.self, from: data), snapshot.isValid else {
-            throw Failure.invalid
-        }
-        return snapshot
+        return data
     }
 }
 

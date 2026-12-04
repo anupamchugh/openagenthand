@@ -24,6 +24,16 @@ In **Hello World**, tap **Run Hello World**. Greeter sends “Hello, world!” a
 
 Camera frames are processed by Vision on the device. The app uses one hand's joints and discards the frames. It never saves or streams camera video.
 
+## Follow your Macs (MacItWork)
+
+In **Macs**, each finger is one Mac that [MacItWork](https://macit.work) knows: the index finger is the Mac running MacItWork, and the middle, ring and little fingers are its paired Macs. A finger bends by what its Mac is doing: open when free, half bent while building or running an agent, further bent while it is queued or waits for you, and closed when unreachable. The thumb bends while anything needs you.
+
+Pinch a fingertip, or tap its button, to open that Mac's card: its state, load, queue and, when it is waiting for you, its **Needs you** card with any saved answer from an earlier run. The hand only shows the card. You still approve on the Mac with Touch ID or in MacItWork on your iPhone with Face ID.
+
+- On the Mac, choose **Follow MacItWork on this Mac**. The app reads `~/.macitwork/fleet.json` (schema `macitwork.fleet.v1`), which MacItWork rewrites whenever a task or a Mac changes. The file holds Mac names, states, loads and task titles, never prompts, paths or keys.
+- On an iPhone, run `python3 tools/bridge.py serve --macitwork` on the Mac and connect under **Through the bridge**. The bridge serves the file at `/v1/fleet` with the same session token, and only when started with `--macitwork`.
+- **Show example** loads example data offline, and launching with `-macs-example` opens it straight away.
+
 ## Watch a real event feed
 
 The Python 3 bridge keeps up to 200 events in memory. Start it in one terminal. If you supply a token in the environment, use that token for the app and producer. Otherwise the server prints a fresh session token.

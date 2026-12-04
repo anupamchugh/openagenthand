@@ -20,7 +20,7 @@ struct OpenAgentHandApp: App {
 
 private struct AgentHandView: View {
     enum Mode: String, CaseIterable, Identifiable {
-        case team = "Agent Team", hello = "Hello World", feed = "Live feed"
+        case team = "Agent Team", macs = "Macs", hello = "Hello World", feed = "Live feed"
         var id: Self { self }
     }
 
@@ -44,7 +44,8 @@ private struct AgentHandView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var mode = Mode.team
+    @State private var mode = ProcessInfo.processInfo.arguments.contains("-macs-example") ? Mode.macs : Mode.team
+    @State private var macs = MacFleetFollower()
     @State private var teamStore = AgentTeamStore()
     @State private var intent = Intent.inspect
     @State private var selection: Selection?
@@ -110,6 +111,8 @@ private struct AgentHandView: View {
                 switch mode {
                 case .team:
                     AgentTeamStudioView(store: teamStore)
+                case .macs:
+                    MacFleetControls(follower: macs, select: select)
                 case .hello:
                     helloControls
                 case .feed:
@@ -130,6 +133,12 @@ private struct AgentHandView: View {
         .sheet(item: $selection, content: card)
         .task(id: [cameraEnabled, faceGestures]) {
             if cameraEnabled { await runCamera() }
+        }
+        .task(id: macs.sourceID) {
+            if let id = macs.sourceID { await macs.run(id) }
+        }
+        .task {
+            if ProcessInfo.processInfo.arguments.contains("-macs-example") { macs.follow(.example) }
         }
         .task(id: feedID) {
             if let id = feedID, let feed { await readFeed(feed, id: id) }
@@ -156,6 +165,8 @@ private struct AgentHandView: View {
                 return "\(role.studioFinger) · \(role.studioName) active"
             }
             return teamStore.isArmed ? "Hand armed · open palm ready" : "Shadow Hand · Standby"
+        case .macs:
+            return macs.status
         case .hello:
             return helloStatus
         case .feed:
@@ -179,6 +190,8 @@ private struct AgentHandView: View {
                 }
             }
             return HandMotionCue(cues: cues)
+        case .macs:
+            return HandMotionCue(cues: (macs.fleet?.phases ?? [:]).mapValues { .phase(FingerMotion.Phase($0)) })
         case .hello:
             return HandMotionCue(cues: activeAgent.map { [$0: .phase(.working)] } ?? [:])
         }
@@ -190,6 +203,8 @@ private struct AgentHandView: View {
             teamStore.tingles
         case .feed:
             snapshot.map { Tingle.tingles(in: $0, through: replayPosition ?? $0.events.count) } ?? []
+        case .macs:
+            macs.fleet?.tingles ?? []
         case .hello:
             []
         }
@@ -305,6 +320,8 @@ private struct AgentHandView: View {
             "Hold one hand in view with thumb apart. Touch thumb to index or ring. Both agents also have buttons."
         case .feed:
             "Hold one hand in view with thumb apart, then touch a fingertip to inspect that agent. Use the button for the thumb role."
+        case .macs:
+            "Each finger is one Mac. Touch thumb to a fingertip to open that Mac's card. The thumb's button opens whatever needs you."
         }
     }
 
@@ -327,11 +344,13 @@ private struct AgentHandView: View {
 
     private func name(_ agent: Agent, in mode: Mode) -> String {
         if mode == .hello { return agent == .researcher ? "Greeter" : "Receiver" }
+        if mode == .macs { return agent == .coordinator ? "Needs you" : macs.fleet?.mac(on: agent)?.name ?? agent.finger }
         return agent.rawValue.capitalized
     }
 
     private func select(_ agent: Agent) {
-        guard selection == nil, mode == .feed || [.researcher, .reviewer].contains(agent) else { return }
+        guard selection == nil, mode == .feed || mode == .macs || [.researcher, .reviewer].contains(agent) else { return }
+        if mode == .macs, macs.fleet == nil { return }
         draft = ""
         talked = nil
         selection = Selection(agent: agent, intent: mode == .hello ? intent : .inspect, mode: mode)
@@ -340,6 +359,9 @@ private struct AgentHandView: View {
     private func card(_ choice: Selection) -> some View {
         NavigationStack {
             Form {
+                if choice.mode == .macs, let fleet = macs.fleet {
+                    MacFleetCard(fleet: fleet, finger: choice.agent)
+                } else {
                 switch choice.intent {
                 case .inspect:
                     inspect(choice)
@@ -363,6 +385,7 @@ private struct AgentHandView: View {
                         selection = nil
                     }
                     .disabled(exchange == nil || activeAgent != nil)
+                }
                 }
             }
             .navigationTitle("\(choice.intent.rawValue) · \(name(choice.agent, in: choice.mode))")
