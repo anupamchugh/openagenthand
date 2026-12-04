@@ -16,7 +16,8 @@ public enum Agent: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    fileprivate var curl: WritableKeyPath<HandPose, Double> {
+    /// The finger this agent bends in a `HandPose`.
+    public var poseKeyPath: WritableKeyPath<HandPose, Double> {
         switch self {
         case .coordinator: \.thumb
         case .researcher: \.index
@@ -31,14 +32,7 @@ public struct AgentEvent: Codable, Equatable, Identifiable, Sendable {
     public enum Phase: String, Codable, Sendable {
         case working, waiting, done, failed
 
-        var curl: Double {
-            switch self {
-            case .working: 0.50
-            case .waiting: 0.73
-            case .done: 0.13
-            case .failed: 0.98
-            }
-        }
+        var curl: Double { FingerMotion.Phase(self).restingCurl }
     }
 
     public let id: Int
@@ -75,7 +69,7 @@ public struct AgentSnapshot: Codable, Equatable, Sendable {
     public func pose(through count: Int) -> HandPose {
         var pose = HandPose.open
         for event in events.prefix(max(0, count)) {
-            pose[keyPath: event.agent.curl] = event.phase.curl
+            pose[keyPath: event.agent.poseKeyPath] = event.phase.curl
         }
         return pose
     }

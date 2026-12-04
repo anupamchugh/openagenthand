@@ -403,6 +403,13 @@ public actor AgentHandWorkflowEngine {
             _ = dismissPendingProposal()
         case .stopRun:
             _ = stopRun()
+        case let .handOff(target):
+            // The task's latest context travels with it; nothing runs until someone proposes and approves.
+            let carried = observation ?? latestObservation
+            selectRole(target)
+            if let carried {
+                try observe(carried, role: target)
+            }
         }
         return snapshot()
     }

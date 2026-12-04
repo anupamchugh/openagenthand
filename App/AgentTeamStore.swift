@@ -8,6 +8,7 @@ enum FingerStepStatus: String, Equatable, Sendable {
     case activeSkill = "Active Skill"
     case toolVerified = "Tool Verified"
     case waitingForConfirm = "Waiting for Confirm"
+    case handedOff = "Handed Off"
     case done = "Done"
 
     var symbolName: String {
@@ -16,6 +17,7 @@ enum FingerStepStatus: String, Equatable, Sendable {
         case .activeSkill: "sparkles"
         case .toolVerified: "checkmark.shield"
         case .waitingForConfirm: "hand.raised.fill"
+        case .handedOff: "arrowshape.turn.up.right.fill"
         case .done: "checkmark.circle.fill"
         }
     }
@@ -26,6 +28,7 @@ enum FingerStepStatus: String, Equatable, Sendable {
         case .activeSkill: .blue
         case .toolVerified: .teal
         case .waitingForConfirm: .orange
+        case .handedOff: .purple
         case .done: .green
         }
     }
@@ -191,33 +194,28 @@ final class AgentTeamStore {
         }
     }
 
-    /// Computes a lively 3D hand pose reflecting the active finger role and confirmation state.
-    var handPose: HandPose {
-        var pose = HandPose.open
-        if let pendingProposal {
-            pose[keyPath: pendingProposal.role.handPoseKeyPath] = 0.85
-            return pose
-        }
-        if let activeRole {
-            let status = stepStatuses[activeRole] ?? .activeSkill
-            switch status {
-            case .activeSkill:
-                pose[keyPath: activeRole.handPoseKeyPath] = 0.58
-            case .toolVerified:
-                pose[keyPath: activeRole.handPoseKeyPath] = 0.78
-            case .waitingForConfirm:
-                pose[keyPath: activeRole.handPoseKeyPath] = 0.88
-            case .done:
-                pose[keyPath: activeRole.handPoseKeyPath] = 0.22
-            case .idle:
-                break
+    /// What each finger's motion should play, from its step status. Idle fingers settle straight.
+    var fingerCues: [Agent: FingerMotion.Cue] {
+        var cues: [Agent: FingerMotion.Cue] = [:]
+        for (role, status) in stepStatuses {
+            let phase: FingerMotion.Phase? = switch status {
+            case .idle: nil
+            case .activeSkill, .toolVerified: .working
+            case .waitingForConfirm: .waiting
+            case .handedOff: .handoff
+            case .done: .done
             }
-            return pose
+            if let phase { cues[role.legacyAgent] = .phase(phase) }
         }
-        if case .applied = stage {
-            return HandPose(thumb: 0.0, index: 0.15, middle: 0.15, ring: 0.15, little: 0.15)
+        if let pendingProposal {
+            cues[pendingProposal.role.legacyAgent] = .phase(.waiting)
         }
-        return pose
+        return cues
+    }
+
+    /// Agents that need a look: in the studio, a staged proposal.
+    var tingles: [Tingle] {
+        pendingProposal.map { [Tingle(agent: $0.role.legacyAgent, reason: .proposalReady)] } ?? []
     }
 
     func arm() {
@@ -272,6 +270,28 @@ final class AgentTeamStore {
                 headline: "Proposal ready",
                 detail: spec.summary,
                 toolName: spec.toolName
+            )
+        }
+    }
+
+    /// Throws the active task to `target`: the source finger flicks, the target wakes with the
+    /// task's latest context. Nothing runs until a proposal is approved.
+    func handOff(to target: AgentHandRole) {
+        let source = activeRole ?? .chugyCoordinator
+        guard source != target else { return }
+        cancelRelayIfNeeded()
+        Task {
+            await engine.arm()
+            _ = try? await engine.handle(.handOff(to: target))
+            await syncFromEngine()
+            stepStatuses[source] = .handedOff
+            stepStatuses[target] = .activeSkill
+            bannerMessage = "\(source.studioFinger) handed the task to \(target.studioFinger) · \(target.studioName)."
+            recordActivity(
+                role: target,
+                headline: "Handoff from \(source.studioName)",
+                detail: latestObservation ?? "No context yet.",
+                toolName: nil
             )
         }
     }
@@ -451,6 +471,8 @@ final class AgentTeamStore {
             dismissPendingProposal()
         case .stopRun:
             stopRun()
+        case let .handOff(target):
+            handOff(to: target)
         }
     }
 

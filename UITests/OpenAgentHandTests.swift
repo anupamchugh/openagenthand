@@ -10,6 +10,9 @@ final class OpenAgentHandTests: XCTestCase {
         relayButton.tap()
         let applyButton = app.buttons["proposal-apply"]
         XCTAssertTrue(applyButton.waitForExistence(timeout: 12))
+        // A staged proposal raises a tingle on its finger.
+        XCTAssertTrue(app.descendants(matching: .any)["tingle"].waitForExistence(timeout: 2))
+        attach("Proposal tingle")
         applyButton.tap()
         XCTAssertFalse(applyButton.waitForExistence(timeout: 2))
     }
