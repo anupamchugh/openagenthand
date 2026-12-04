@@ -123,6 +123,10 @@ private struct AgentHandView: View {
             .frame(maxWidth: .infinity)
         }
         .navigationTitle("Open Agent Hand")
+        .toolbar {
+            NavigationLink { FleetView() } label: { Label("Fleet simulator", systemImage: "airplane") }
+                .accessibilityIdentifier("open-fleet")
+        }
         .sheet(item: $selection, content: card)
         .task(id: [cameraEnabled, faceGestures]) {
             if cameraEnabled { await runCamera() }

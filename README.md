@@ -59,6 +59,17 @@ Run several at once in different terminals, one role each, to watch a team of ag
 
 The app reads `GET /v1/events` with an authorization bearer token. Serve an `AgentSnapshot` with a UUID `runID` and up to 200 ordered events. Each event has an increasing positive `id`, an `agent` role, a `phase` and a short `detail`. Use a new run ID when replacing a run. The Swift package supplies the schema and maps it to finger poses. See [AgentInteraction.swift](Sources/OpenAgentHandCore/AgentInteraction.swift).
 
+## Fly a simulated fleet
+
+The airplane button opens the fleet simulator: five original craft (saucer, frisbee, spaceship,
+quadcopter, lantern), one per finger, built from RealityKit primitives. Pinch a finger to pick
+its craft. Open palm hovers, point nudges forward, thumbs up climbs, thumbs down descends and a
+fist stops every craft. Only the Take off button lifts a craft. If no hand is seen for half a
+second, every craft hovers. An agent can propose a short plan of the same typed commands, which
+runs only after you approve it. Nothing talks to real hardware.
+
+[docs/robotics.md](docs/robotics.md) surveys robots and drones the same commands could drive next.
+
 ## License
 
 The project is Apache-2.0. The converted Shadow Hand asset is from MuJoCo Menagerie and retains its upstream license. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
