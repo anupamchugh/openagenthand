@@ -66,8 +66,7 @@ quadcopter, lantern), one per finger, built from RealityKit primitives. Pinch a 
 its craft. Open palm hovers, point nudges forward, thumbs up climbs, thumbs down descends and a
 fist stops every craft. Only the Take off button lifts a craft. If no hand is seen for half a
 second, every craft hovers. An agent can propose a short plan of the same typed commands, which
-runs only after you approve it. Nothing talks to real hardware. Launch with `-OpenFleet` to start
-on this screen.
+runs only after you approve it. Nothing talks to real hardware.
 
 [docs/robotics.md](docs/robotics.md) surveys robots and drones the same commands could drive next.
 
