@@ -53,6 +53,21 @@ final class OpenAgentHandTests: XCTestCase {
     }
 
     @MainActor
+    func testEachFingerIsAMacAndTheThumbOpensNeedsYou() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-macs-example"]
+        app.launch()
+        expectValue("Example data · nothing here is real", asLabelOf: app.staticTexts["macs-status"])
+        XCTAssertTrue(app.buttons["mac-finger-researcher"].label.contains("Building"))
+        app.buttons["mac-finger-coordinator"].tap()
+        let title = app.staticTexts["needs-you-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.label.contains("TaskStoreTests"))
+        XCTAssertTrue(app.descendants(matching: .any)["needs-you-saved"].exists)
+        attach("Needs-you card on the thumb")
+    }
+
+    @MainActor
     func testTwoProducersReachTheSameHand() throws {
         let env = ProcessInfo.processInfo.environment
         guard let port = env["OPEN_AGENT_HAND_PORT"], let token = env["OPEN_AGENT_HAND_TOKEN"] else {
